@@ -2,7 +2,7 @@
 
 Glass dark temalı, renkleri sürekli değişen Android RSS okuyucu.
 
-- Site adresini yaz, RSS/Atom akışı otomatik bulunur (tarayıcıdan "Paylaş → Okunuo" da çalışır)
+- Herhangi bir site: RSS/Atom varsa o, yoksa sayfadaki yazılar takip edilir (tarayıcıdan "Paylaş → Okunuo" da çalışır)
 - Sınırsız kategori, sıralama, yeniden adlandırma
 - Uygulama içinde okuma (reklamsız okunabilir görünüm), yazı boyutu ayarı
 - Yabancı dildeki yazıları cihaz üzerinde Türkçeye çevirme (Google ML Kit, API anahtarı gerekmez)

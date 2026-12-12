@@ -94,7 +94,7 @@ object Cloud {
 
     fun putFeed(f: Feed, categoryName: String?) = fire { u ->
         col(u, "okunuo_feeds").document(key(f.url)).set(
-            mapOf("url" to f.url, "title" to f.title, "siteUrl" to f.siteUrl, "category" to categoryName, "addedAt" to f.addedAt)
+            mapOf("url" to f.url, "title" to f.title, "siteUrl" to f.siteUrl, "category" to categoryName, "addedAt" to f.addedAt, "kind" to f.kind)
         ).await()
     }
 
@@ -141,7 +141,8 @@ object Cloud {
                 val f = Feed(
                     url = url, title = d.getString("title") ?: url, siteUrl = site,
                     iconUrl = Net.favicon(site ?: url), categoryId = catId,
-                    addedAt = d.getLong("addedAt") ?: System.currentTimeMillis()
+                    addedAt = d.getLong("addedAt") ?: System.currentTimeMillis(),
+                    kind = d.getString("kind") ?: "rss",
                 )
                 val id = repo.feeds.insert(f)
                 if (id > 0) newFeeds += f.copy(id = id)
@@ -178,7 +179,7 @@ object Cloud {
                 col(u, "okunuo_feeds").document(key(f.url)),
                 mapOf("url" to f.url, "title" to f.title, "siteUrl" to f.siteUrl,
                     "category" to f.categoryId?.let { catById[it]?.name ?: localCats.values.firstOrNull { c -> c.id == it }?.name },
-                    "addedAt" to f.addedAt)
+                    "addedAt" to f.addedAt, "kind" to f.kind)
             )
         }
         batch.commit().await()

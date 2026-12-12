@@ -3,7 +3,14 @@ package com.omer.okunuo.data
 import org.jsoup.Jsoup
 import java.net.URL
 
-data class FeedCandidate(val url: String, val title: String, val siteUrl: String?, val itemCount: Int)
+data class FeedCandidate(
+    val url: String,
+    val title: String,
+    val siteUrl: String?,
+    val itemCount: Int,
+    /** "rss" ya da "page" (RSS'i olmayan site, sayfa takibi). */
+    val kind: String = "rss",
+)
 
 /** Site adresinden RSS/Atom akışını bulur: sayfadaki <link rel="alternate">, yoksa yaygın yollar. */
 object Discovery {
@@ -31,7 +38,10 @@ object Discovery {
             val r = runCatching { Net.get(base + path) }.getOrNull() ?: continue
             if (r.looksLikeFeed()) tryParse(r)?.let { return listOf(it) }
         }
-        return emptyList()
+        // RSS yok: sayfadaki yazı bağlantılarını takip et.
+        val page = PageScraper.parse(res.bytes, res.finalUrl)
+        if (page.items.isEmpty()) return emptyList()
+        return listOf(FeedCandidate(res.finalUrl, page.title, res.finalUrl, page.items.size, kind = "page"))
     }
 
     private fun tryParse(r: Response): FeedCandidate? = runCatching {

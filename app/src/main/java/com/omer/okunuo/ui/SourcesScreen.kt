@@ -109,7 +109,7 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
                 val found = repo.discover(text)
                 candidates = found
                 chosen = found.firstOrNull()
-                if (found.isEmpty()) message = "Bu adreste RSS akışı bulunamadı. Sitenin /feed ya da /rss adresini dene."
+                if (found.isEmpty()) message = "Bu sayfada yazı bulunamadı. Site içeriği JavaScript ile yüklüyor olabilir; sitenin haber/blog sayfasının adresini dene."
             } catch (e: Exception) {
                 message = "Siteye ulaşılamadı: ${e.message ?: e.javaClass.simpleName}"
             } finally {
@@ -146,7 +146,7 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text("Site ekle", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Site adresi ya da RSS linki yaz; akışı otomatik bulurum.", color = InkSoft, fontSize = 13.sp)
+                    Text("Herhangi bir site adresi yaz. RSS varsa onu, yoksa sayfadaki yazıları takip ederim.", color = InkSoft, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -181,7 +181,11 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
                                 Text(if (sel) "◉" else "○", color = accent(), fontSize = 16.sp)
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(c.title, color = Ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${c.itemCount} yazı · ${c.url}", color = InkFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        if (c.kind == "page") "RSS yok · sayfa takibi · ${c.itemCount} yazı bulundu"
+                                        else "RSS · ${c.itemCount} yazı · ${c.url}",
+                                        color = InkFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -299,7 +303,7 @@ private fun FeedRow(
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(f.title, color = Ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    f.error?.let { "⚠ $it" } ?: f.url,
+                    f.error?.let { "⚠ $it" } ?: ((if (f.kind == "page") "Sayfa takibi · " else "") + f.url),
                     color = if (f.error != null) Danger else InkFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }

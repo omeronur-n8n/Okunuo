@@ -31,7 +31,7 @@ class Repo private constructor(ctx: Context) {
     suspend fun addFeed(c: FeedCandidate, categoryId: Long?): Feed = withContext(Dispatchers.IO) {
         feeds.byUrl(c.url)?.let { return@withContext it }
         val site = c.siteUrl ?: c.url
-        val id = feeds.insert(Feed(url = c.url, title = c.title, siteUrl = site, iconUrl = Net.favicon(site), categoryId = categoryId))
+        val id = feeds.insert(Feed(url = c.url, title = c.title, siteUrl = site, iconUrl = Net.favicon(site), categoryId = categoryId, kind = c.kind))
         val feed = feeds.get(id)!!
         refreshFeed(feed)
         pushFeed(feed.id)
@@ -122,7 +122,8 @@ class Repo private constructor(ctx: Context) {
     private suspend fun refreshFeed(f: Feed) {
         try {
             val res = Net.get(f.url, "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.8")
-            val parsed = FeedParser.parse(res.bytes, res.finalUrl)
+            val parsed = if (f.kind == "page") PageScraper.parse(res.bytes, res.finalUrl)
+            else FeedParser.parse(res.bytes, res.finalUrl)
             val cutoff = System.currentTimeMillis() - KEEP_DAYS * 86_400_000L
             val list = parsed.items.filter { it.publishedAt >= cutoff }.map { it ->
                 Article(

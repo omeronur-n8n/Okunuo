@@ -33,6 +33,8 @@ data class Feed(
     val addedAt: Long = System.currentTimeMillis(),
     val lastFetched: Long = 0,
     val error: String? = null,
+    /** "rss": RSS/Atom akışı · "page": RSS'i olmayan sitede sayfa takibi. */
+    @androidx.room.ColumnInfo(defaultValue = "rss") val kind: String = "rss",
 )
 
 @Entity(
@@ -175,7 +177,7 @@ interface ArticleDao {
     fun unreadCount(): Flow<Int>
 }
 
-@Database(entities = [Category::class, Feed::class, Article::class], version = 1, exportSchema = false)
+@Database(entities = [Category::class, Feed::class, Article::class], version = 2, exportSchema = false)
 abstract class OkunuoDb : RoomDatabase() {
     abstract fun categories(): CategoryDao
     abstract fun feeds(): FeedDao
@@ -185,6 +187,11 @@ abstract class OkunuoDb : RoomDatabase() {
         @Volatile private var instance: OkunuoDb? = null
         fun get(ctx: Context): OkunuoDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, OkunuoDb::class.java, "okunuo.db")
+                .addMigrations(object : androidx.room.migration.Migration(1, 2) {
+                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE feeds ADD COLUMN kind TEXT NOT NULL DEFAULT 'rss'")
+                    }
+                })
                 .build().also { instance = it }
         }
     }
