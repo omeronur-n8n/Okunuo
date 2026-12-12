@@ -129,7 +129,7 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
 
     val showTr = tr == TrState.ON || tr == TrState.TRANSLATING
 
-    GlassBackground {
+    GlassBackground(calm = true) {
         Column(Modifier.fillMaxSize()) {
             // Üst çubuk
             Row(

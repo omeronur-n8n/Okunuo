@@ -142,6 +142,15 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
 
             item { AccountCard(repo) }
 
+            item {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text("Tema", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Renkler seçtiğin paletin içinde yavaşça değişir. Gece sabittir.", color = InkSoft, fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+                    ThemePicker()
+                }
+            }
+
             // --- Kaynak ekle ---
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
