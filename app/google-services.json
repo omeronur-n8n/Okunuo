@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "635113086247",
+    "project_id": "okunuo-1",
+    "storage_bucket": "okunuo-1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:635113086247:android:629a767292f3b69c4c5d02",
+        "android_client_info": {
+          "package_name": "com.omeronur.okunuo"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "635113086247-ame7ckgmcdkbtt1i2amq55rvdpjlnv6n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.omeronur.okunuo",
+            "certificate_hash": "3750af8513063e57fc6bd9a86301eb81f13211fc"
+          }
+        },
+        {
+          "client_id": "635113086247-f1mtmdsdf5k5fk7853gcbuffkpa23vvr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBIgFt8inuRGaSNhPuj0Aq71e5DjYtueMw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "635113086247-f1mtmdsdf5k5fk7853gcbuffkpa23vvr.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

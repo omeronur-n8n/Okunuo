@@ -18,7 +18,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.omer.okunuo"
+        applicationId = "com.omeronur.okunuo"
         minSdk = 26
         targetSdk = 35
         versionCode = buildNumber

@@ -14,7 +14,7 @@ Glass dark temalı, renkleri sürekli değişen Android RSS okuyucu.
 
 Kotlin + Jetpack Compose, Room, WorkManager, Jsoup, Readability4J, ML Kit, Firebase.
 
-Google ile giriş için `app/google-services.json` gerekir (Firebase'de `com.omer.okunuo` paketiyle eklenen Android uygulaması).
+Google ile giriş için `app/google-services.json` gerekir (Firebase'de `com.omeronur.okunuo` paketiyle eklenen Android uygulaması).
 Dosya yoksa uygulama girişsiz, yalnızca telefonda çalışır.
 
 İmza anahtarı repoda yoktur: `app/okunuo.keystore` yerelde varsa onunla, yoksa debug anahtarıyla imzalanır.
