@@ -23,6 +23,8 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
+        // Sadece 64-bit ARM: günümüz telefonlarının tamamı. x86/32-bit kütüphaneleri APK'yı ~45 MB şişiriyordu.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     // İmza anahtarı repoda yok. Yerelde app/okunuo.keystore varsa onunla imzalanır,
@@ -45,7 +47,10 @@ android {
         }
         getByName("release") {
             signingConfig = if (keystore.exists()) signingConfigs.getByName("okunuo") else signingConfigs.getByName("debug")
-            isMinifyEnabled = false
+            // Kullanılmayan kodu ve kaynakları atar (R8).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
