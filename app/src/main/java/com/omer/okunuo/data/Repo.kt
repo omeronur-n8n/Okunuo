@@ -15,7 +15,9 @@ import java.security.MessageDigest
 
 /** Uygulamanın tek veri kapısı. */
 class Repo private constructor(ctx: Context) {
+    private val app = ctx.applicationContext
     private val db = OkunuoDb.get(ctx)
+    val keywords = db.keywords()
     val categories = db.categories()
     val feeds = db.feeds()
     val articles = db.articles()
@@ -110,17 +112,23 @@ class Repo private constructor(ctx: Context) {
         _refreshing.value = true
         try {
             val gate = Semaphore(4)
-            coroutineScope {
-                feeds.list().map { f -> async { gate.withPermit { refreshFeed(f) } } }.awaitAll()
+            val fresh = coroutineScope {
+                feeds.list().map { f -> async { gate.withPermit { f to refreshFeed(f) } } }.awaitAll()
             }
             articles.prune(System.currentTimeMillis() - KEEP_DAYS * 86_400_000L)
+            // Yeni yazılar: başlık çevirisi → bildirimler → çevrimdışı indirme → widget
+            if (Prefs.translateTitles(app)) runCatching { translateTitles() }
+            runCatching { notifyNew(fresh) }
+            com.omer.okunuo.NewsWidget.updateAll(app)
+            if (Prefs.prefetch(app)) runCatching { prefetchOnWifi() }
         } finally {
             _refreshing.value = false
         }
     }
 
-    private suspend fun refreshFeed(f: Feed) {
-        try {
+    /** Yeni eklenen yazıları döndürür (ilk ekleme sırasında bildirim gönderilmez). */
+    private suspend fun refreshFeed(f: Feed): List<Article> {
+        return try {
             val res = Net.get(f.url, "application/rss+xml, application/atom+xml, application/xml, text/xml, */*;q=0.8")
             val parsed = if (f.kind == "page") PageScraper.parse(res.bytes, res.finalUrl)
             else FeedParser.parse(res.bytes, res.finalUrl)
@@ -140,11 +148,93 @@ class Repo private constructor(ctx: Context) {
                     publishedAt = it.publishedAt,
                 )
             }
-            articles.insertAll(list)
+            val ids = articles.insertAll(list)
             feeds.update(f.copy(lastFetched = System.currentTimeMillis(), error = null))
+            if (f.lastFetched == 0L) emptyList() else list.filterIndexed { i, _ -> ids.getOrNull(i)?.let { it > 0 } == true }
         } catch (e: Exception) {
             feeds.update(f.copy(error = e.message ?: e.javaClass.simpleName))
+            emptyList()
         }
+    }
+
+    // --- Yeni yazı sonrası işler ----------------------------------------------------------
+
+    /** Yabancı dildeki başlık ve özetleri Türkçeye çevirip saklar (cihaz üzerinde). */
+    suspend fun translateTitles(limit: Int = 150) = withContext(Dispatchers.IO) {
+        val ready = mutableSetOf<String>()
+        for (a in articles.untranslated(limit)) {
+            val lang = runCatching { Translate.detect("${a.title}. ${a.summary}".take(600)) }.getOrNull() ?: "und"
+            if (lang == "und" || lang.startsWith("tr") || !Translate.supported(lang)) {
+                articles.setTranslation(a.id, lang, null, null)
+                continue
+            }
+            try {
+                if (lang !in ready) { Translate.prepare(lang); ready += lang }
+                val t = Translate.translate(lang, a.title)
+                val sm = a.summary.takeIf { it.isNotBlank() }?.let { Translate.translate(lang, it.take(320)) }
+                articles.setTranslation(a.id, lang, t, sm)
+            } catch (e: Exception) {
+                // Dil paketi inemediyse (internet yok) sonra tekrar denenir
+            }
+        }
+    }
+
+    private suspend fun notifyNew(fresh: List<Pair<Feed, List<Article>>>) {
+        val watch = keywords.list().filter { it.mode == "watch" }
+        val notified = mutableSetOf<String>()
+        fresh.forEach { (feed, list) ->
+            if (list.isEmpty()) return@forEach
+            // Çeviri yapıldıysa güncel hâlini al
+            val current = list.mapNotNull { articles.get(it.id) }
+            current.forEach { a ->
+                val hit = Keywords.firstMatch(a, watch)
+                if (hit != null) { Notifier.keyword(app, a, hit); notified += a.id }
+            }
+            if (feed.notify) Notifier.newArticles(app, feed, current.filter { it.id !in notified })
+        }
+    }
+
+    /** Wi-Fi'deyken okunmamış yazıların tam metnini önceden indirir. */
+    private suspend fun prefetchOnWifi() {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm.isActiveNetworkMetered) return
+        articles.needingContent(40).forEach { a -> runCatching { loadContent(a) } }
+    }
+
+    // --- Anahtar kelimeler, arama, OPML ------------------------------------------------------
+
+    suspend fun addKeyword(word: String, mode: String) = withContext(Dispatchers.IO) {
+        val w = word.trim()
+        if (w.isNotEmpty()) keywords.insert(Keyword(word = w, mode = mode))
+    }
+
+    suspend fun deleteKeyword(id: Long) = withContext(Dispatchers.IO) { keywords.delete(id) }
+
+    suspend fun setFeedNotify(id: Long, on: Boolean) = withContext(Dispatchers.IO) { feeds.setNotify(id, on) }
+
+    fun search(q: String) = articles.searchRaw("%${q.trim()}%")
+
+    suspend fun exportOpml(): String = withContext(Dispatchers.IO) {
+        Opml.write(feeds.list(), categories.all().first())
+    }
+
+    /** OPML'deki kaynakları ve kategorileri ekler; eklenen kaynak sayısını döndürür. */
+    suspend fun importOpml(bytes: ByteArray): Int = withContext(Dispatchers.IO) {
+        val list = Opml.parse(bytes)
+        val cats = categories.all().first().associateBy { it.name.lowercase() }.toMutableMap()
+        var added = 0
+        list.forEach { o ->
+            val catId = o.category?.let { name ->
+                cats[name.lowercase()]?.id ?: addCategory(name).also { id -> cats[name.lowercase()] = Category(id, name) }
+            }
+            if (feeds.byUrl(o.url) == null) {
+                val site = o.siteUrl ?: o.url
+                val id = feeds.insert(Feed(url = o.url, title = o.title, siteUrl = site, iconUrl = Net.favicon(site), categoryId = catId, kind = o.kind))
+                if (id > 0) { added++; pushFeed(id) }
+            }
+        }
+        if (added > 0) refreshAll()
+        added
     }
 
     // --- Yazılar ----------------------------------------------------------------------------

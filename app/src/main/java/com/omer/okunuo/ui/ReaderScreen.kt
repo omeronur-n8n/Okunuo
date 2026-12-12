@@ -129,6 +129,62 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
 
     val showTr = tr == TrState.ON || tr == TrState.TRANSLATING
 
+    // --- Sesli okuma (Android metin okuma) ---
+    var tts by remember { mutableStateOf<android.speech.tts.TextToSpeech?>(null) }
+    var speaking by remember { mutableStateOf(false) }
+    var speakIdx by remember { mutableIntStateOf(-1) }
+    var ttsError by remember { mutableStateOf<String?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var headerCount by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val t = android.speech.tts.TextToSpeech(ctx) { }
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String) { speakIdx = id.toIntOrNull() ?: -1 }
+            override fun onDone(id: String) { if (id == "end") { speaking = false; speakIdx = -1 } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String) { speaking = false; speakIdx = -1 }
+        })
+        tts = t
+        onDispose { t.stop(); t.shutdown() }
+    }
+    LaunchedEffect(speakIdx) {
+        if (speakIdx >= 0) runCatching { listState.animateScrollToItem(headerCount + speakIdx) }
+    }
+
+    fun stopSpeaking() { tts?.stop(); speaking = false; speakIdx = -1 }
+
+    fun speak() {
+        val t = tts ?: return
+        val bs = blocks ?: return
+        val a = article ?: return
+        ttsError = null
+        scope.launch {
+            val code = if (showTr) "tr" else srcLang ?: runCatching {
+                Translate.detect((listOf(a.title) + bs.filterIsInstance<Block.Text>().map { it.text }).joinToString(" ").take(1000))
+            }.getOrNull() ?: "tr"
+            val locale = java.util.Locale.forLanguageTag(code)
+            val res = t.setLanguage(locale)
+            if (res == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || res == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                ttsError = "Telefonda ${Translate.languageName(code)} sesi yok. Ayarlar → Metin okuma'dan ses paketi indirebilirsin."
+                return@launch
+            }
+            t.stop()
+            speaking = true
+            val title = if (showTr && trTitle != null) trTitle!! else a.title
+            t.speak(title, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "title")
+            bs.forEachIndexed { i, b ->
+                if (b is Block.Text && b.kind != Block.Kind.CODE) {
+                    val text = if (showTr) trBlocks.getOrNull(i) ?: b.text else b.text
+                    // TTS tek seferde ~4000 karakter alır
+                    text.chunked(3500).forEach { part ->
+                        t.speak(part, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "$i")
+                    }
+                }
+            }
+            t.speak(" ", android.speech.tts.TextToSpeech.QUEUE_ADD, null, "end")
+        }
+    }
+
     GlassBackground(calm = true) {
         Column(Modifier.fillMaxSize()) {
             // Üst çubuk
@@ -139,8 +195,9 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
             ) {
                 RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Geri", onBack)
                 Spacer(Modifier.weight(1f))
-                TextPill("A−") { fontScale = (fontScale - 0.1f).coerceAtLeast(0.8f) }
-                TextPill("A+") { fontScale = (fontScale + 0.1f).coerceAtMost(1.6f) }
+                TextPill(if (speaking) "⏸ Durdur" else "🔊 Dinle", highlighted = speaking) {
+                    if (speaking) stopSpeaking() else speak()
+                }
                 TextPill(
                     when (tr) {
                         TrState.OFF -> "文A Çevir"
@@ -173,9 +230,23 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
                 }
             }
 
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextPill("A−") { fontScale = (fontScale - 0.1f).coerceAtLeast(0.8f) }
+                TextPill("A+") { fontScale = (fontScale + 0.1f).coerceAtMost(1.6f) }
+                ttsError?.let { Text(it, color = Danger, fontSize = 11.sp, modifier = Modifier.weight(1f)) }
+            }
+            Spacer(Modifier.height(6.dp))
+
             val a = article
+            headerCount = (if (a != null) 2 else 0) + (if (a != null && (showTr || trError != null)) 1 else 0) +
+                (if (a?.imageUrl != null) 1 else 0) + (if (blocks == null) 1 else 0)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 60.dp),
                 verticalArrangement = Arrangement.spacedBy((12 * fontScale).dp)
             ) {
@@ -233,11 +304,16 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
                                 model = b.url, contentDescription = null, contentScale = ContentScale.FillWidth,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                             )
-                            is Block.Text -> TextBlock(
-                                if (showTr) trBlocks.getOrNull(i) ?: b.text else b.text,
-                                b.kind, fontScale,
-                                pending = tr == TrState.TRANSLATING && trBlocks.getOrNull(i) == null && b.kind != Block.Kind.CODE
-                            )
+                            is Block.Text -> Box(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                    .background(if (i == speakIdx) accent().copy(alpha = 0.14f) else Color.Transparent)
+                            ) {
+                                TextBlock(
+                                    if (showTr) trBlocks.getOrNull(i) ?: b.text else b.text,
+                                    b.kind, fontScale,
+                                    pending = tr == TrState.TRANSLATING && trBlocks.getOrNull(i) == null && b.kind != Block.Kind.CODE
+                                )
+                            }
                         }
                     }
                     item {

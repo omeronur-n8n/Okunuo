@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.border
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,11 +67,19 @@ fun HomeScreen(repo: Repo, onOpen: (String) -> Unit, onSources: () -> Unit) {
     val scope = rememberCoroutineScope()
     var filter by rememberSaveable { mutableStateOf(ALL) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val showTr = remember { com.omer.okunuo.data.Prefs.translateTitles(ctx) }
+    val keywordList by repo.keywords.all().collectAsState(initial = emptyList())
+    val watch = keywordList.filter { it.mode == "watch" }
+    val mute = keywordList.filter { it.mode == "mute" }
 
     val categories by repo.categories.all().collectAsState(initial = emptyList())
     val feeds by repo.feeds.all().collectAsState(initial = null)
     val refreshing by repo.refreshing.collectAsState()
-    val flow = remember(filter, unreadOnly) {
+    val flow = remember(filter, unreadOnly, query, searchOpen) {
+        if (searchOpen && query.trim().length >= 2) return@remember repo.search(query)
         when (filter) {
             ALL -> repo.articles.all(unreadOnly)
             SAVED -> repo.articles.saved()
@@ -77,7 +87,10 @@ fun HomeScreen(repo: Repo, onOpen: (String) -> Unit, onSources: () -> Unit) {
             else -> repo.articles.byCategory(filter, unreadOnly)
         }
     }
-    val articles by flow.collectAsState(initial = emptyList())
+    val raw by flow.collectAsState(initial = emptyList())
+    // Sessize alınan kelimeleri içeren yazılar gizlenir (kaydedilenler hariç)
+    val articles = remember(raw, mute) { raw.filter { it.saved || com.omer.okunuo.data.Keywords.firstMatch(it, mute) == null } }
+    val hiddenCount = raw.size - articles.size
     val hasUncategorized = feeds?.any { it.categoryId == null } == true && categories.isNotEmpty()
     val listState = rememberLazyListState()
     LaunchedEffect(filter, unreadOnly) { listState.scrollToItem(0) }
@@ -100,10 +113,22 @@ fun HomeScreen(repo: Repo, onOpen: (String) -> Unit, onSources: () -> Unit) {
                         Spacer(Modifier.width(10.dp))
                         GradientTitle("Okunuo", 28.sp)
                         Spacer(Modifier.weight(1f))
+                        RoundIcon(Icons.Filled.Search, "Ara") { searchOpen = !searchOpen; if (!searchOpen) query = "" }
+                        Spacer(Modifier.width(8.dp))
                         RoundIcon(Icons.Filled.Settings, "Kaynaklar", onSources)
                     }
                 }
-                item {
+                if (searchOpen) {
+                    item {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = query, onValueChange = { query = it },
+                            placeholder = { Text("Başlıklarda, özetlerde ve kaydedilenlerde ara") },
+                            singleLine = true, colors = fieldColors(), shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                if (!searchOpen) item {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -114,7 +139,7 @@ fun HomeScreen(repo: Repo, onOpen: (String) -> Unit, onSources: () -> Unit) {
                         if (hasUncategorized) Chip("Kategorisiz", filter == UNCAT) { filter = UNCAT }
                     }
                 }
-                if (filter != SAVED) {
+                if (filter != SAVED && !searchOpen) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Chip(if (unreadOnly) "✓ Okunmamışlar" else "Okunmamışlar", unreadOnly) { unreadOnly = !unreadOnly }
@@ -142,8 +167,22 @@ fun HomeScreen(repo: Repo, onOpen: (String) -> Unit, onSources: () -> Unit) {
                             if (unreadOnly) "Hepsini okumuşsun." else "Yenilemek için aşağı çek.", null, null
                         )
                     }
-                    else -> items(articles, key = { it.id }) { a ->
-                        ArticleCard(a, onClick = { onOpen(a.id) }, onToggleSave = { scope.launch { repo.toggleSaved(a) } })
+                    searchOpen && query.trim().length >= 2 && articles.isEmpty() -> item {
+                        EmptyCard("Sonuç yok", "“${query.trim()}” hiçbir yazıda geçmiyor.", null, null)
+                    }
+                    else -> {
+                        items(articles, key = { it.id }) { a ->
+                            ArticleCard(
+                                a, showTr = showTr, watchHit = com.omer.okunuo.data.Keywords.firstMatch(a, watch),
+                                onClick = { onOpen(a.id) }, onToggleSave = { scope.launch { repo.toggleSaved(a) } }
+                            )
+                        }
+                        if (hiddenCount > 0) item {
+                            Text(
+                                "$hiddenCount yazı sessize alınan kelimeler yüzünden gizlendi",
+                                color = InkFaint, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(8.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -172,8 +211,20 @@ private fun EmptyCard(title: String, body: String, action: String?, onAction: ((
 }
 
 @Composable
-fun ArticleCard(a: Article, onClick: () -> Unit, onToggleSave: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth().alpha(if (a.read && !a.saved) 0.6f else 1f), corner = 20.dp, onClick = onClick) {
+fun ArticleCard(a: Article, showTr: Boolean = true, watchHit: String? = null, onClick: () -> Unit, onToggleSave: () -> Unit) {
+    val title = if (showTr) a.titleTr ?: a.title else a.title
+    val summary = if (showTr) a.summaryTr ?: a.summary else a.summary
+    GlassCard(
+        Modifier.fillMaxWidth().alpha(if (a.read && !a.saved) 0.6f else 1f)
+            .then(if (watchHit != null) Modifier.border(1.5.dp, accent(), RoundedCornerShape(20.dp)) else Modifier),
+        corner = 20.dp, onClick = onClick
+    ) {
+        if (watchHit != null) {
+            Text(
+                "🔔 $watchHit", color = Bg, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(accent()).padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(
                 model = a.feedIcon, contentDescription = null,
@@ -195,12 +246,12 @@ fun ArticleCard(a: Article, onClick: () -> Unit, onToggleSave: () -> Unit) {
         Row {
             Column(Modifier.weight(1f)) {
                 Text(
-                    a.title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp,
+                    title, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 21.sp,
                     maxLines = 3, overflow = TextOverflow.Ellipsis
                 )
-                if (a.summary.isNotBlank()) {
+                if (summary.isNotBlank()) {
                     Text(
-                        a.summary, color = InkSoft, fontSize = 13.sp, lineHeight = 18.sp,
+                        summary, color = InkSoft, fontSize = 13.sp, lineHeight = 18.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)
                     )
                 }
@@ -213,10 +264,14 @@ fun ArticleCard(a: Article, onClick: () -> Unit, onToggleSave: () -> Unit) {
                 )
             }
         }
-        if (a.read && !a.saved) {
+        val translated = showTr && a.titleTr != null
+        if ((a.read && !a.saved) || translated) {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Check, null, tint = InkFaint, modifier = Modifier.size(12.dp))
-                Text(" Okundu", color = InkFaint, fontSize = 11.sp)
+                if (a.read && !a.saved) {
+                    Icon(Icons.Filled.Check, null, tint = InkFaint, modifier = Modifier.size(12.dp))
+                    Text(" Okundu  ", color = InkFaint, fontSize = 11.sp)
+                }
+                if (translated) Text("文A ${a.titleLang?.uppercase() ?: ""} → TR", color = InkFaint, fontSize = 11.sp)
             }
         }
     }

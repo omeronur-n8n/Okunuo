@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 
 private val suggestions = listOf(
     "webtekno.com", "shiftdelete.net", "donanimhaber.com", "theverge.com",
-    "techcrunch.com", "arstechnica.com", "hnrss.org/frontpage", "wired.com",
+    "techcrunch.com", "arstechnica.com", "hnrss.org/frontpage", "wired.com", "r/Android", "youtube.com/@mkbhd",
 )
 
 @Composable
@@ -155,7 +155,7 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Text("Site ekle", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Herhangi bir site adresi yaz. RSS varsa onu, yoksa sayfadaki yazıları takip ederim.", color = InkSoft, fontSize = 13.sp)
+                    Text("Herhangi bir site adresi yaz. RSS varsa onu, yoksa sayfadaki yazıları takip ederim. YouTube kanalı (youtube.com/@kanal) ve subreddit (r/ad) da olur.", color = InkSoft, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
@@ -226,6 +226,10 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
                 }
             }
 
+            item { KeywordsCard(repo) }
+
+            item { SettingsCard(repo) }
+
             // --- Kategoriler ---
             item {
                 GlassCard(Modifier.fillMaxWidth()) {
@@ -264,6 +268,7 @@ fun SourcesScreen(repo: Repo, prefill: String?, onPrefillUsed: () -> Unit, onBac
                     f, categories,
                     onCategory = { cid -> scope.launch { repo.setFeedCategory(f.id, cid) } },
                     onRename = { renamingFeed = f },
+                    onNotify = { on -> scope.launch { repo.setFeedNotify(f.id, on) } },
                     onDelete = { confirmDelete = f }
                 )
             }
@@ -300,7 +305,7 @@ private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, des
 @Composable
 private fun FeedRow(
     f: Feed, categories: List<Category>,
-    onCategory: (Long?) -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+    onCategory: (Long?) -> Unit, onRename: () -> Unit, onNotify: (Boolean) -> Unit, onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     GlassCard(Modifier.fillMaxWidth(), corner = 18.dp) {
@@ -316,6 +321,10 @@ private fun FeedRow(
                     color = if (f.error != null) Danger else InkFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
+            Text(
+                if (f.notify) "🔔" else "🔕", fontSize = 16.sp,
+                modifier = Modifier.clip(CircleShape).clickable { onNotify(!f.notify) }.padding(6.dp)
+            )
             SmallIcon(Icons.Filled.Edit, "Yeniden adlandır", onRename)
             SmallIcon(Icons.Filled.Delete, "Sil", onDelete)
         }
@@ -410,5 +419,124 @@ private fun AccountCard(repo: Repo) {
             }
         }
         msg?.let { Text(it, color = Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+/** Takip (bildir + vurgula) ve sessize alma kelimeleri. */
+@Composable
+private fun KeywordsCard(repo: Repo) {
+    val scope = rememberCoroutineScope()
+    val words by repo.keywords.all().collectAsState(initial = emptyList())
+    var text by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("watch") }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Anahtar kelimeler", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(
+            "Takip: kelime yeni bir yazıda geçince bildirim gelir, yazı vurgulanır. Sessiz: o kelimeyi içeren yazılar gizlenir. Çevrilmiş başlıklarda da aranır.",
+            color = InkSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("🔔 Takip", mode == "watch") { mode = "watch" }
+            Chip("🔇 Sessiz", mode == "mute") { mode = "mute" }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it },
+                placeholder = { Text(if (mode == "watch") "ör. yapay zeka" else "ör. magazin") },
+                singleLine = true, colors = fieldColors(), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
+            GradientButton("+", enabled = text.isNotBlank()) {
+                val w = text; text = ""
+                scope.launch { repo.addKeyword(w, mode) }
+            }
+        }
+        if (words.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                words.forEach { k ->
+                    Text(
+                        "${if (k.mode == "watch") "🔔" else "🔇"} ${k.word}  ✕",
+                        color = Ink, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).glass(RoundedCornerShape(50))
+                            .clickable { scope.launch { repo.deleteKeyword(k.id) } }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Okuma ayarları ve OPML içe/dışa aktarma. */
+@Composable
+private fun SettingsCard(repo: Repo) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var titles by remember { mutableStateOf(com.omer.okunuo.data.Prefs.translateTitles(ctx)) }
+    var prefetch by remember { mutableStateOf(com.omer.okunuo.data.Prefs.prefetch(ctx)) }
+    var msg by remember { mutableStateOf<String?>(null) }
+
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/x-opml")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            msg = runCatching {
+                val xml = repo.exportOpml()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(xml.toByteArray()) }
+                }
+                "Kaynak listesi kaydedildi."
+            }.getOrElse { "Kaydedilemedi: ${it.message}" }
+        }
+    }
+    val import = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        msg = "İçe aktarılıyor…"
+        scope.launch {
+            msg = runCatching {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                }
+                val n = repo.importOpml(bytes)
+                if (n == 0) "Yeni kaynak yok (hepsi zaten ekli ya da dosya boş)." else "$n kaynak eklendi."
+            }.getOrElse { "Dosya okunamadı: ${it.message}" }
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Okuma ayarları", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        ToggleRow("Başlıkları Türkçe göster", "Yabancı dildeki başlık ve özetler listede çevrilmiş görünür (cihaz üzerinde).", titles) {
+            titles = it; com.omer.okunuo.data.Prefs.setTranslateTitles(ctx, it)
+            if (it) scope.launch { repo.translateTitles() }
+        }
+        ToggleRow("Wi-Fi'de tam metni indir", "Okunmamış yazılar önceden indirilir, internetsiz okursun.", prefetch) {
+            prefetch = it; com.omer.okunuo.data.Prefs.setPrefetch(ctx, it)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Kaynak listesi (OPML)", color = Ink, fontWeight = FontWeight.SemiBold)
+        Text("Feedly ve diğer okuyuculardan listeni getir ya da yedeğini al.", color = InkSoft, fontSize = 12.sp)
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GradientButton("İçe aktar", Modifier.weight(1f)) { import.launch(arrayOf("*/*")) }
+            GradientButton("Dışa aktar", Modifier.weight(1f)) { export.launch("okunuo-kaynaklar.opml") }
+        }
+        msg?.let { Text(it, color = InkSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ink, fontSize = 14.sp)
+            Text(sub, color = InkFaint, fontSize = 12.sp)
+        }
+        androidx.compose.material3.Switch(
+            checked = on, onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = accent(), checkedThumbColor = Ink)
+        )
     }
 }

@@ -105,7 +105,7 @@ object FeedParser {
             }
             "title" -> m.putIfAbsent("title", readText(p))
             "guid", "id" -> m.putIfAbsent("guid", readText(p).trim())
-            "description", "summary" -> m.putIfAbsent("summary", readText(p))
+            "description", "summary", "media:description" -> m.putIfAbsent("summary", readText(p))
             "content:encoded", "content" -> m.putIfAbsent("content", readText(p))
             "pubdate", "published", "dc:date", "updated", "issued" -> m.putIfAbsent("date", readText(p).trim())
             "dc:creator", "author" -> {

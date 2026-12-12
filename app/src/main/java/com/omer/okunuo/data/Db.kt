@@ -35,6 +35,8 @@ data class Feed(
     val error: String? = null,
     /** "rss": RSS/Atom akışı · "page": RSS'i olmayan sitede sayfa takibi. */
     @androidx.room.ColumnInfo(defaultValue = "rss") val kind: String = "rss",
+    /** Bu kaynağa yeni yazı gelince bildirim. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val notify: Boolean = false,
 )
 
 @Entity(
@@ -60,7 +62,35 @@ data class Article(
     val read: Boolean = false,
     val saved: Boolean = false,
     val savedAt: Long = 0,
+    /** Başlığın dili (ör. "en"); null = henüz bakılmadı. */
+    val titleLang: String? = null,
+    /** Türkçeye çevrilmiş başlık ve özet (yabancı dildeyse). */
+    val titleTr: String? = null,
+    val summaryTr: String? = null,
 )
+
+@Entity(tableName = "keywords", indices = [Index(value = ["word", "mode"], unique = true)])
+data class Keyword(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val word: String,
+    /** "watch": geçince bildir ve vurgula · "mute": gizle. */
+    val mode: String,
+)
+
+@Dao
+interface KeywordDao {
+    @Query("SELECT * FROM keywords ORDER BY word COLLATE NOCASE")
+    fun all(): Flow<List<Keyword>>
+
+    @Query("SELECT * FROM keywords")
+    suspend fun list(): List<Keyword>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(k: Keyword): Long
+
+    @Query("DELETE FROM keywords WHERE id = :id")
+    suspend fun delete(id: Long)
+}
 
 @Dao
 interface CategoryDao {
@@ -106,6 +136,9 @@ interface FeedDao {
     @Query("UPDATE feeds SET categoryId = NULL WHERE categoryId = :categoryId")
     suspend fun clearCategory(categoryId: Long)
 
+    @Query("UPDATE feeds SET notify = :on WHERE id = :feedId")
+    suspend fun setNotify(feedId: Long, on: Boolean)
+
     @Query("UPDATE feeds SET categoryId = :categoryId WHERE id = :feedId")
     suspend fun setCategory(feedId: Long, categoryId: Long?)
 }
@@ -145,8 +178,28 @@ interface ArticleDao {
     @Query("SELECT * FROM articles WHERE id = :id")
     suspend fun get(id: String): Article?
 
+    /** Eklenenlerin satır numaraları; zaten varsa -1. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(list: List<Article>)
+    suspend fun insertAll(list: List<Article>): List<Long>
+
+    @Query(
+        """SELECT * FROM articles WHERE (feedId IN (SELECT id FROM feeds) OR saved = 1)
+           AND (title LIKE :q OR summary LIKE :q OR titleTr LIKE :q OR summaryTr LIKE :q OR feedTitle LIKE :q)
+           ORDER BY publishedAt DESC LIMIT 300"""
+    )
+    fun searchRaw(q: String): Flow<List<Article>>
+
+    @Query("SELECT * FROM articles WHERE titleLang IS NULL ORDER BY publishedAt DESC LIMIT :limit")
+    suspend fun untranslated(limit: Int): List<Article>
+
+    @Query("UPDATE articles SET titleLang = :lang, titleTr = :title, summaryTr = :summary WHERE id = :id")
+    suspend fun setTranslation(id: String, lang: String, title: String?, summary: String?)
+
+    @Query("SELECT * FROM articles WHERE read = 0 AND extracted = 0 AND feedId IN (SELECT id FROM feeds) ORDER BY publishedAt DESC LIMIT :limit")
+    suspend fun needingContent(limit: Int): List<Article>
+
+    @Query("SELECT * FROM articles WHERE feedId IN (SELECT id FROM feeds) ORDER BY publishedAt DESC LIMIT :limit")
+    suspend fun latest(limit: Int): List<Article>
 
     @Query("UPDATE articles SET read = :read WHERE id = :id")
     suspend fun setRead(id: String, read: Boolean)
@@ -177,11 +230,12 @@ interface ArticleDao {
     fun unreadCount(): Flow<Int>
 }
 
-@Database(entities = [Category::class, Feed::class, Article::class], version = 2, exportSchema = false)
+@Database(entities = [Category::class, Feed::class, Article::class, Keyword::class], version = 3, exportSchema = false)
 abstract class OkunuoDb : RoomDatabase() {
     abstract fun categories(): CategoryDao
     abstract fun feeds(): FeedDao
     abstract fun articles(): ArticleDao
+    abstract fun keywords(): KeywordDao
 
     companion object {
         @Volatile private var instance: OkunuoDb? = null
@@ -190,6 +244,15 @@ abstract class OkunuoDb : RoomDatabase() {
                 .addMigrations(object : androidx.room.migration.Migration(1, 2) {
                     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE feeds ADD COLUMN kind TEXT NOT NULL DEFAULT 'rss'")
+                    }
+                }, object : androidx.room.migration.Migration(2, 3) {
+                    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE feeds ADD COLUMN notify INTEGER NOT NULL DEFAULT 0")
+                        db.execSQL("ALTER TABLE articles ADD COLUMN titleLang TEXT")
+                        db.execSQL("ALTER TABLE articles ADD COLUMN titleTr TEXT")
+                        db.execSQL("ALTER TABLE articles ADD COLUMN summaryTr TEXT")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `keywords` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `word` TEXT NOT NULL, `mode` TEXT NOT NULL)")
+                        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_keywords_word_mode` ON `keywords` (`word`, `mode`)")
                     }
                 })
                 .build().also { instance = it }

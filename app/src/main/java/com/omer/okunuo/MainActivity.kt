@@ -26,12 +26,18 @@ import com.omer.okunuo.ui.SourcesScreen
 class MainActivity : ComponentActivity() {
     /** Başka uygulamadan paylaşılan site adresi. */
     private val sharedUrl = mutableStateOf<String?>(null)
+    /** Bildirim ya da widget'tan açılacak yazı. */
+    private val openArticle = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handle(intent)
-        setContent { OkunuoTheme { App(sharedUrl.value) { sharedUrl.value = null } } }
+        setContent {
+            OkunuoTheme {
+                App(sharedUrl.value, openArticle.value, consumeShared = { sharedUrl.value = null }, consumeOpen = { openArticle.value = null })
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -40,6 +46,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(i: Intent?) {
+        i?.getStringExtra(com.omer.okunuo.data.Notifier.EXTRA_ARTICLE)?.let { openArticle.value = it }
         if (i?.action == Intent.ACTION_SEND) {
             val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
             sharedUrl.value = Regex("https?://\\S+").find(text)?.value ?: text.trim()
@@ -48,13 +55,25 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(sharedUrl: String?, consumeShared: () -> Unit) {
+private fun App(sharedUrl: String?, openArticle: String?, consumeShared: () -> Unit, consumeOpen: () -> Unit) {
     val ctx = LocalContext.current
     val repo = remember { Repo.get(ctx) }
     // "home", "sources", "read:<id>"
     var screen by rememberSaveable { mutableStateOf("home") }
     var prefill by remember { mutableStateOf<String?>(null) }
 
+    val notifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) {}
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+    LaunchedEffect(openArticle) {
+        if (openArticle != null) {
+            screen = "read:$openArticle"
+            consumeOpen()
+        }
+    }
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
             prefill = sharedUrl

@@ -8,6 +8,11 @@ Glass dark temalı, renkleri sürekli değişen Android RSS okuyucu.
 - Yabancı dildeki yazıları cihaz üzerinde Türkçeye çevirme (Google ML Kit, API anahtarı gerekmez)
 - Kaydetme: tam metin saklanır, çevrimdışı okunur
 - Google ile giriş: kaynaklar, kategoriler ve kaydedilenler Firestore'a eşitlenir
+- Sesli okuma (orijinal ya da Türkçe çeviri), başlıkların listede Türkçe gösterimi
+- Anahtar kelime takibi (bildirim + vurgu) ve sessize alma, tüm yazılarda arama
+- OPML içe/dışa aktarma (Feedly vb.), kaynak başına yeni yazı bildirimi
+- Ana ekran widget'ı, Wi-Fi'de tam metni önceden indirme
+- YouTube kanalı ve subreddit ekleme
 - 2 saatte bir arka planda yenileme
 
 ## Kurulum

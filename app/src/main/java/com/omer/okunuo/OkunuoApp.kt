@@ -16,6 +16,7 @@ class OkunuoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.omer.okunuo.data.Cloud.init(this)
+        com.omer.okunuo.data.Notifier.channels(this)
         val req = PeriodicWorkRequestBuilder<RefreshWorker>(2, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

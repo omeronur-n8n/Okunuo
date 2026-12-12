@@ -18,7 +18,7 @@ object Net {
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36 Okunuo/1.0"
 
     /** GET; http↔https dahil en fazla 6 yönlendirmeyi izler. */
-    fun get(url: String, accept: String = "*/*"): Response {
+    fun get(url: String, accept: String = "*/*", headers: Map<String, String> = emptyMap()): Response {
         var current = url
         repeat(6) {
             val c = URL(current).openConnection() as HttpURLConnection
@@ -28,6 +28,7 @@ object Net {
             c.setRequestProperty("User-Agent", UA)
             c.setRequestProperty("Accept", accept)
             c.setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8")
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
             try {
                 val code = c.responseCode
                 if (code in 300..399) {
