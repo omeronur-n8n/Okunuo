@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Okunuo logosu: gradyanlı "O" harfi. Uygulama içindeki logo sürekli renk değiştirir. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillType="evenOdd" android:pathData="M54,27 A22,27 0 1,1 53.99,27 Z M54,36.5 A12.5,17.5 0 1,0 54.01,36.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="sweep" android:centerX="54" android:centerY="54">
+                <item android:offset="0" android:color="#FF7A5CFF" />
+                <item android:offset="0.25" android:color="#FF4FD1FF" />
+                <item android:offset="0.5" android:color="#FF5CFFB8" />
+                <item android:offset="0.75" android:color="#FFFF5CA8" />
+                <item android:offset="1" android:color="#FF7A5CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
