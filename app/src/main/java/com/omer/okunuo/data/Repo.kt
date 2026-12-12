@@ -117,7 +117,12 @@ class Repo private constructor(ctx: Context) {
             }
             articles.prune(System.currentTimeMillis() - KEEP_DAYS * 86_400_000L)
             // Yeni yazılar: başlık çevirisi → bildirimler → çevrimdışı indirme → widget
-            if (Prefs.translateTitles(app)) runCatching { translateTitles() }
+            if (Prefs.translateTitles(app)) runCatching {
+                // Google Çeviri'ye geçişte eski cihaz çevirileri bir kez yenilenir
+                if (Prefs.onlineTranslate(app) && Prefs.titleEngine(app) < 2) {
+                    retranslateTitles(); Prefs.setTitleEngine(app, 2)
+                } else translateTitles()
+            }
             runCatching { notifyNew(fresh) }
             com.omer.okunuo.NewsWidget.updateAll(app)
             if (Prefs.prefetch(app)) runCatching { prefetchOnWifi() }
@@ -159,24 +164,38 @@ class Repo private constructor(ctx: Context) {
 
     // --- Yeni yazı sonrası işler ----------------------------------------------------------
 
-    /** Yabancı dildeki başlık ve özetleri Türkçeye çevirip saklar (cihaz üzerinde). */
+    /**
+     * Yabancı dildeki başlık ve özetleri Türkçeye çevirip saklar. Aynı dildeki başlıklar
+     * tek istekte (satır satır), özetler ayrı ayrı çevrilir.
+     */
     suspend fun translateTitles(limit: Int = 150) = withContext(Dispatchers.IO) {
-        val ready = mutableSetOf<String>()
-        for (a in articles.untranslated(limit)) {
-            val lang = runCatching { Translate.detect("${a.title}. ${a.summary}".take(600)) }.getOrNull() ?: "und"
-            if (lang == "und" || lang.startsWith("tr") || !Translate.supported(lang)) {
-                articles.setTranslation(a.id, lang, null, null)
-                continue
-            }
-            try {
-                if (lang !in ready) { Translate.prepare(lang); ready += lang }
-                val t = Translate.translate(lang, a.title)
-                val sm = a.summary.takeIf { it.isNotBlank() }?.let { Translate.translate(lang, it.take(320)) }
-                articles.setTranslation(a.id, lang, t, sm)
-            } catch (e: Exception) {
-                // Dil paketi inemediyse (internet yok) sonra tekrar denenir
-            }
+        val pending = articles.untranslated(limit).map { a ->
+            a to (runCatching { Translate.detect("${a.title}. ${a.summary}".take(600)) }.getOrNull() ?: "und")
         }
+        pending.filter { (_, l) -> l == "und" || l.startsWith("tr") || !Translate.supported(l) }
+            .forEach { (a, l) -> articles.setTranslation(a.id, l, null, null) }
+        pending.filter { (_, l) -> l != "und" && !l.startsWith("tr") && Translate.supported(l) }
+            .groupBy { it.second }
+            .forEach { (lang, list) ->
+                list.chunked(40).forEach { chunk ->
+                    try {
+                        Translate.prepare(lang)
+                        val titles = Translate.translateLines(lang, chunk.map { it.first.title })
+                        val sums = Translate.translateAll(lang, chunk.map { it.first.summary.take(320) })
+                        chunk.forEachIndexed { i, (a, _) ->
+                            articles.setTranslation(a.id, lang, titles[i], sums[i].takeIf { a.summary.isNotBlank() })
+                        }
+                    } catch (e: Exception) {
+                        // İnternet yoksa ve cihaz paketi inemediyse sonra tekrar denenir
+                    }
+                }
+            }
+    }
+
+    /** Eski (cihaz motoruyla yapılmış) başlık çevirilerini silip yeniden çevirir. */
+    suspend fun retranslateTitles() = withContext(Dispatchers.IO) {
+        articles.resetTranslations()
+        translateTitles()
     }
 
     private suspend fun notifyNew(fresh: List<Pair<Feed, List<Article>>>) {

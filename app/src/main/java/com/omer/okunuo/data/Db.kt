@@ -192,6 +192,9 @@ interface ArticleDao {
     @Query("SELECT * FROM articles WHERE titleLang IS NULL ORDER BY publishedAt DESC LIMIT :limit")
     suspend fun untranslated(limit: Int): List<Article>
 
+    @Query("UPDATE articles SET titleLang = NULL, titleTr = NULL, summaryTr = NULL")
+    suspend fun resetTranslations()
+
     @Query("UPDATE articles SET titleLang = :lang, titleTr = :title, summaryTr = :summary WHERE id = :id")
     suspend fun setTranslation(id: String, lang: String, title: String?, summary: String?)
 

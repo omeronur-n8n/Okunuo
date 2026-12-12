@@ -513,6 +513,16 @@ private fun SettingsCard(repo: Repo) {
             titles = it; com.omer.okunuo.data.Prefs.setTranslateTitles(ctx, it)
             if (it) scope.launch { repo.translateTitles() }
         }
+        var online by remember { mutableStateOf(com.omer.okunuo.data.Prefs.onlineTranslate(ctx)) }
+        ToggleRow(
+            "Google Çeviri kullan",
+            if (online) "Doğal ve bağlamı koruyan çeviri. Metin Google'a gönderilir; internet yoksa cihaz çevirisine düşer."
+            else "Cihaz üzerinde, internetsiz; kalitesi daha düşük.",
+            online
+        ) {
+            online = it; com.omer.okunuo.data.Prefs.setOnlineTranslate(ctx, it)
+            scope.launch { repo.retranslateTitles() }
+        }
         ToggleRow("Wi-Fi'de tam metni indir", "Okunmamış yazılar önceden indirilir, internetsiz okursun.", prefetch) {
             prefetch = it; com.omer.okunuo.data.Prefs.setPrefetch(ctx, it)
         }

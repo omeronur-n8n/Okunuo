@@ -114,10 +114,13 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
                     trBlocks.clear(); repeat(bs.size) { trBlocks.add(null) }
                     trTitle = Translate.translate(lang, a.title)
                     progress = 0
-                    bs.forEachIndexed { i, b ->
-                        if (b is Block.Text && b.kind != Block.Kind.CODE) trBlocks[i] = Translate.translate(lang, b.text)
-                        progress = i + 1
+                    // Paragraflar paralel çevrilir; her biri bittikçe ekranda yerine oturur
+                    val idx = bs.indices.filter { i -> (bs[i] as? Block.Text)?.kind?.let { it != Block.Kind.CODE } == true }
+                    Translate.translateAll(lang, idx.map { (bs[it] as Block.Text).text }) { k, t ->
+                        trBlocks[idx[k]] = t
+                        progress++
                     }
+                    progress = bs.size
                 }
                 tr = TrState.ON
             } catch (e: Exception) {
@@ -271,7 +274,7 @@ fun ReaderScreen(repo: Repo, articleId: String, onBack: () -> Unit) {
                     }
                     if (showTr || trError != null) {
                         item {
-                            val note = trError ?: srcLang?.let { "${Translate.languageName(it)} → Türkçe · cihaz üzerinde çeviri" }
+                            val note = trError ?: srcLang?.let { "${Translate.languageName(it)} → Türkçe · ${Translate.lastEngine}" }
                             note?.let {
                                 Text(it, color = if (trError != null) Danger else accent(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }

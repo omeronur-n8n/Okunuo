@@ -19,6 +19,12 @@ object Prefs {
     fun translateTitles(ctx: Context) = sp(ctx).getBoolean("translate_titles", true)
     fun setTranslateTitles(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("translate_titles", v).apply()
     fun prefetch(ctx: Context) = sp(ctx).getBoolean("prefetch_wifi", true)
+    /** Google Çeviri (çevrimiçi); kapalıysa cihaz üzerinde çeviri. */
+    fun onlineTranslate(ctx: Context) = sp(ctx).getBoolean("online_translate", true)
+    fun setOnlineTranslate(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("online_translate", v).apply()
+    /** Başlık çevirileri hangi motor sürümüyle yapıldı (motor değişince bir kez yenilenir). */
+    fun titleEngine(ctx: Context) = sp(ctx).getInt("title_engine", 1)
+    fun setTitleEngine(ctx: Context, v: Int) = sp(ctx).edit().putInt("title_engine", v).apply()
     fun setPrefetch(ctx: Context, v: Boolean) = sp(ctx).edit().putBoolean("prefetch_wifi", v).apply()
 }
 
